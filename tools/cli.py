@@ -137,11 +137,15 @@ def catalog(location):
 
 def execute(args):
     cmd = args.command
-    if cmd == "try" or (cmd == "search" and (args.catalog or args.registry is None)):
+    if cmd in ("try", "doctor") or (
+        cmd == "search" and (args.catalog or args.registry is None)
+    ):
         if __package__:
             from . import discover
         else:
             import discover
+        if cmd == "doctor":
+            return discover.doctor(args.directory, args.repo, args.query)
         if cmd == "try":
             return discover.try_examples(args.address, args.commit, args.sha256)
         return discover.search(args.query, args.catalog, args.save_catalog)
@@ -262,6 +266,24 @@ def main():
     )
     add = sub.add_parser("add", help="pin a project dependency")
     add.add_argument("address", metavar="owner/repo@1.2.3")
+    doctor = sub.add_parser(
+        "doctor", help="check local discovery keywords and search phrases offline"
+    )
+    doctor.add_argument("directory", nargs="?", type=Path, default=Path("."))
+    doctor.add_argument(
+        "--repo",
+        metavar="OWNER/REPO",
+        help="include the intended repository address in search",
+    )
+    doctor.add_argument(
+        "--query",
+        action="append",
+        default=[],
+        help="expected search phrase (repeatable)",
+    )
+    doctor.add_argument(
+        "--strict", action="store_true", help="exit 1 if any supplied phrase misses"
+    )
     trial = sub.add_parser("try", help="replay verified examples without installing")
     trial.add_argument("address", metavar="ADDRESS")
     for command in (install, add, trial):
@@ -335,6 +357,10 @@ def main():
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=True))
+        if args.command == "doctor" and args.strict:
+            assert isinstance(result, dict)
+            if result["matched"] < len(args.query):
+                raise SystemExit(1)
     except FileExistsError:
         p.error("revision or output already exists; use a new revision or path")
     except (*reader.ERRORS, HTTPException) as exc:

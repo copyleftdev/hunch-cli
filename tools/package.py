@@ -200,7 +200,7 @@ def release(get, meta, tag, prior=None, *, discovery=False):
     ), raw
 
 
-def local(directory):
+def local_files(directory):
     files = {}
     for name in FILES:
         path = directory / name
@@ -208,7 +208,11 @@ def local(directory):
             not path.is_symlink() and path.is_file(), f"expected regular file: {name}"
         )
         files[name] = cli.read(path)
-    return compile_recipe(files)
+    return files
+
+
+def local(directory):
+    return compile_recipe(local_files(directory))
 
 
 def fetch(get, address, *, discovery=False):

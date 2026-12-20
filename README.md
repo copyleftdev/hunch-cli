@@ -1,6 +1,18 @@
-# Hunch CLI · alpha 5 (0.1.0a5)
+# Hunch CLI · alpha 6 (0.1.0a6)
 
 Build and replay [Hunch Draft 0.2](https://github.com/copyleftdev/hunch/tree/main/0.2) playbooks. Python 3.11+; install from this directory with `uv tool install .`. Direct public repository access needs the GitHub CLI (`gh auth login`). No Hunch registry account, model credentials or specification checkout required.
+
+## Check discovery before publishing
+
+Run this from a playbook directory after [installing alpha 6](#install-the-release):
+
+```sh
+hunch doctor . --repo owner/repo --query "billing tickets" --query "ticket routing" --strict
+```
+
+Doctor compiles locally and checks optional `hunch.discovery.json`. It never writes, contacts the registry, or reads examples. Use `hunch try .` separately to verify bundled examples. Supply `--repo` to include the intended package address; otherwise only the recipe identity and discovery fields contribute. This predicts CLI matches for one listing, not indexing or browser ranking.
+
+The JSON report lists redundant keywords and explains each query. `missing_terms` lists absent words; `identity_only` means the query looks like a coordinate, so keywords cannot fix it. `no_search_terms` means no searchable terms remain. Replace redundant keywords with accurate alternatives; keep at least one keyword. Without `--query`, doctor just checks the listing. Misses are advisory unless `--strict` is set (exit 1 after printing the report). Invalid input exits 2.
 
 ## Search and try
 
@@ -23,10 +35,10 @@ Use `hunch search support --catalog catalog.json` for a saved catalog. To pin a 
 
 ## Install the release
 
-With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.5). The release also includes SHA256SUMS.
+With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.6). The release also includes SHA256SUMS.
 
 ```sh
-uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.5/hunch_playbooks-0.1.0a5-py3-none-any.whl
+uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.6/hunch_playbooks-0.1.0a6-py3-none-any.whl
 hunch --help
 ```
 
@@ -37,7 +49,7 @@ To author a playbook, [create a repository from the template](https://github.com
 From a fresh directory, download the synthetic example files and install both versions of [Support Route](https://github.com/copyleftdev/hunch-support-route):
 
 ```sh
-git clone --depth 1 --branch v0.1.0-alpha.5 https://github.com/copyleftdev/hunch-cli.git
+git clone --depth 1 --branch v0.1.0-alpha.6 https://github.com/copyleftdev/hunch-cli.git
 cd hunch-cli
 hunch install copyleftdev/hunch-support-route@1.0.0 first.json --sha256 bcf4246b64c38c1d87a99bc5f7b38e7226ce60a7d348b0523a205ae399801712
 hunch install copyleftdev/hunch-support-route@1.1.0 second.json --sha256 52c722bbb1570f1cc159824494fc6c81905c9f36516ef7fe139060b024564243

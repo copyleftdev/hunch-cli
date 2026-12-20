@@ -33,25 +33,84 @@ def words(text):
     return set(re.findall("[a-z0-9]+", text.lower()))
 
 
-def matches(row, query):
+def vocabulary(row):
+    meta = row.get("discovery", {})
+    fields = [
+        row["address"],
+        row["recipe"],
+        meta.get("description", ""),
+        meta.get("category", ""),
+    ]
+    fields.extend(meta.get("keywords", []))
+    return words(" ".join(fields)) - STOP
+
+
+def explain(row, query):
     query = query.strip().lower()
     identities = (row["address"].lower(), row["recipe"].lower())
     exact = re.fullmatch(rf"(?:(.+)@)?({VERSION})", query)
     if exact:
         repo, _, version = identities[0].rpartition("@")
-        return query == identities[1] or (
+        hit = query == identities[1] or (
             exact[1] in (None, repo, repo.rpartition("/")[2])
             and version.removeprefix("v") == exact[2].removeprefix("v")
         )
+        return hit, "identity" if hit else "identity_only", []
     if any(query in identity for identity in identities):
-        return True
+        return True, "identity", []
     if "@" in query or "/" in query or re.search(VERSION, query):
-        return False
+        return False, "identity_only", []
     terms = words(query) - STOP
-    meta = row.get("discovery", {})
-    fields = [*identities, meta.get("description", ""), meta.get("category", "")]
-    fields.extend(meta.get("keywords", []))
-    return bool(terms) and terms <= words(" ".join(fields))
+    if not terms:
+        return False, "no_search_terms", []
+    missing = sorted(terms - vocabulary(row))
+    return not missing, "missing_terms" if missing else "terms", missing
+
+
+def matches(row, query):
+    return explain(row, query)[0]
+
+
+def doctor(directory, repo, queries):
+    files = package.local_files(directory)
+    ref = cli.entry(package.compile_recipe(files))[0]["ref"]
+    version = package.manifest(files)["version"]
+    address = ""
+    if repo is not None:
+        cli.require(re.fullmatch(f"{cli.PART}/{cli.PART}", repo), "expected owner/repo")
+        address = f"{repo}@v{version}"
+    path = directory / package.DISCOVERY
+    meta = {}
+    if path.is_symlink() or path.exists():
+        cli.require(
+            not path.is_symlink() and path.is_file(), "expected regular discovery file"
+        )
+        meta = package.metadata(cli.read(path, 4096))["discovery"]
+    row = dict(address=address, recipe=ref, discovery=meta)
+    # Remove later duplicates first, so the whole suggested set preserves coverage.
+    kept = list(meta.get("keywords", []))
+    redundant = []
+    for keyword in reversed(kept.copy()):
+        others = [k for k in kept if k != keyword]
+        if words(keyword) - STOP <= vocabulary(
+            dict(row, discovery=dict(meta, keywords=others))
+        ):
+            redundant.append(keyword)
+            kept = others
+    results = []
+    for query in queries:
+        cli.require(query.strip(), "expected a nonblank search query")
+        hit, reason, missing = explain(row, query)
+        results.append(dict(query=query, matched=hit, reason=reason, missing=missing))
+    return dict(
+        recipe=ref,
+        version=version,
+        address=address or None,
+        metadata_present=bool(meta),
+        redundant_keywords=redundant[::-1],
+        matched=sum(r["matched"] for r in results),
+        queries=results,
+    )
 
 
 def search(query, path, save=None):
