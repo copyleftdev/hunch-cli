@@ -1,0 +1,9 @@
+{
+  "request":{
+    "model":"fixture-1", "inputs":{"ticket":"text"}, "evidence":{"ticket":"My subscription was billed twice."},
+    "questions":[{"id":"queue","kind":"choice","uses":["ticket"],
+      "instructions":"Select a queue. Choose __review__ if the request is ambiguous.",
+      "options":[["billing","Payment issue"],["technical","Service fault"],["__review__","Ambiguous"]]}]
+  },
+  "answers":{"queue":{"choice":"billing","confidence":0.90,"distribution":[["billing",0.95],["technical",0.02],["__review__",0.03]]}}
+}

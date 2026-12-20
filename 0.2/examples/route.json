@@ -1,0 +1,9 @@
+{
+  "spec":"0.2", "id":"support-route", "revision":"1", "model":"fixture-1",
+  "requires":["choice"], "inputs":{"ticket":"text"},
+  "questions":[{"id":"queue","kind":"choice","uses":["ticket"],
+    "instructions":"Select a queue. Choose __review__ if the request is ambiguous.",
+    "options":[["billing","Payment issue"],["technical","Service fault"],["__review__","Ambiguous"]]}],
+  "bindings":{"choice":["queue","choice"],"confidence":["queue","confidence"]},
+  "policy":[[["choice","eq","__review__","review"],["confidence","lt",0.925,"review"]],"pass"]
+}

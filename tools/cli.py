@@ -1,0 +1,281 @@
+"""Publish and consume Hunch recipes without model calls."""
+
+import argparse
+import hashlib
+from http.client import HTTPSConnection, HTTPException
+import json
+import os
+from pathlib import Path
+import re
+from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
+
+if __package__:
+    from . import reader
+else:
+    import reader
+
+MAX_RECIPE = 1024 * 1024
+MAX_INDEX = 16 * MAX_RECIPE
+PART = r"[a-z0-9][a-z0-9._-]{0,63}"
+REF = re.compile(f"{PART}@{PART}")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read(path, limit=MAX_RECIPE):
+    with path.open("rb") as f:
+        data = f.read(limit + 1)
+    require(len(data) <= limit, "file too large")
+    return data
+
+
+def create(path, raw):
+    # Link only after the complete payload is written. Never replace an existing name.
+    with NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(raw)
+            f.close()
+            os.link(tmp, path)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
+def parse(raw):
+    require(len(raw) <= MAX_RECIPE, "recipe exceeds 1 MiB")
+    recipe = reader.decode(raw)
+    reader.validate_recipe(recipe)
+    return recipe
+
+
+def summary(raw, recipe):
+    return {
+        "ref": recipe["id"] + "@" + recipe["revision"],
+        "spec": recipe["spec"],
+        "model": recipe["model"],
+        "requires": recipe["requires"],
+        "sha256": hashlib.sha256(raw).hexdigest(),
+    }
+
+
+def entry(raw):
+    recipe = parse(raw)
+    info = summary(raw, recipe)
+    require(
+        REF.fullmatch(info["ref"]),
+        "registry needs slug@revision (lowercase ASCII, 1-64 characters each)",
+    )
+    require("metadata" not in recipe, "remove optional metadata before sharing")
+    return info, {"sha256": info["sha256"], "source": raw.decode("utf8")}
+
+
+def encode(obj):
+    return (json.dumps(obj, indent=2, sort_keys=True) + "\n").encode()
+
+
+def unpack(item, ref):
+    reader.obj(item, "source sha256")
+    raw = reader.text(item["source"]).encode()
+    info, expected = entry(raw)
+    require(
+        info["ref"] == ref and item == expected,
+        "registry identity or checksum mismatch",
+    )
+    return info, raw
+
+
+def snapshot(raw):
+    value = reader.obj(reader.decode(raw), "format recipes")
+    require(value["format"] == "hunch-registry/1", "unsupported registry format")
+    return {
+        key: unpack(item, key)
+        for key, item in sorted(reader.obj(value["recipes"]).items())
+    }
+
+
+def download(url):
+    parts = urlsplit(url)
+    require(
+        parts.scheme == "https"
+        and parts.hostname
+        and parts.username is None
+        and not parts.fragment
+        and not parts.query,
+        "use a plain HTTPS catalog URL",
+    )
+    conn = HTTPSConnection(parts.hostname, parts.port, timeout=10)
+    try:
+        conn.request("GET", parts.path or "/")
+        response = conn.getresponse()
+        require(response.status == 200, f"registry returned HTTP {response.status}")
+        raw = response.read(MAX_INDEX + 1)
+        require(len(raw) <= MAX_INDEX, "catalog exceeds 16 MiB")
+        return snapshot(raw)
+    finally:
+        conn.close()
+
+
+def catalog(location):
+    if "://" in location:
+        return download(location)
+    root = Path(location)
+    if root.is_file():
+        return snapshot(read(root, MAX_INDEX))
+    if not root.exists():
+        return {}
+    require(root.is_dir(), "expected registry directory")
+    items = {}
+    for path in sorted(root.glob("*.entry")):
+        require(path.is_file() and not path.is_symlink(), "unsafe registry entry")
+        items[path.stem] = unpack(reader.decode(read(path, 8 * MAX_RECIPE)), path.stem)
+    return items
+
+
+def execute(args):
+    cmd = args.command
+    if cmd in ("install", "build"):
+        if __package__:
+            from . import package
+        else:
+            import package
+        if cmd == "build":
+            raw = package.local(args.directory)
+            info, _ = entry(raw)
+        else:
+            info, raw = package.fetch(package.gh, args.address)
+            require(
+                args.sha256 is None or args.sha256 == info["artifact"],
+                "SHA-256 pin mismatch",
+            )
+            require(
+                args.commit is None or args.commit == info["commit"], "commit mismatch"
+            )
+        create(args.output, raw)
+        return info
+    if cmd == "init":
+        path = (
+            Path(__file__).with_name("route.json")
+            if __package__ == "hunch_cli"
+            else Path(__file__).resolve().parents[1] / "0.2/examples/route.json"
+        )
+        raw = read(path)
+        info = summary(raw, parse(raw))
+        create(args.output, raw)
+        return info
+    if cmd in ("replay", "compare"):
+        record = reader.decode(read(args.record, MAX_INDEX))
+        evidence = reader.decode(read(args.evidence, MAX_INDEX))
+
+        def decide(path):
+            return reader.replay(parse(read(path)), record, evidence, args.assets)
+
+        before = decide(args.recipe)
+        if cmd == "replay":
+            return before
+        after = decide(args.other)
+        return {
+            "before": before,
+            "after": after,
+            "changed": None if -1 in (before[1], after[1]) else before != after,
+        }
+    if cmd in ("validate", "inspect", "publish"):
+        raw = read(args.file)
+        if cmd == "publish":
+            require("://" not in args.registry, "remote catalogs are read-only")
+            info, item = entry(raw)
+            root = Path(args.registry)
+            root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            create(root / (info["ref"] + ".entry"), encode(item))
+            return info
+        recipe = parse(raw)
+        return recipe if cmd == "inspect" else summary(raw, recipe)
+    items = catalog(args.registry)
+    if cmd == "export":
+        data = encode(
+            {
+                "format": "hunch-registry/1",
+                "recipes": {key: entry(raw)[1] for key, (_, raw) in items.items()},
+            }
+        )
+        require(len(data) <= MAX_INDEX, "catalog exceeds 16 MiB")
+        create(args.output, data)
+        return {"recipes": len(items)}
+    if cmd == "search":
+        return [
+            info
+            for info, raw in items.values()
+            if args.query.casefold() in raw.decode().casefold()
+            or args.query.casefold() in info["ref"]
+        ]
+    require(args.ref in items, "unknown recipe; use an exact id@revision")
+    info, raw = items[args.ref]
+    require(
+        args.sha256 is None or args.sha256 == info["sha256"], "SHA-256 pin mismatch"
+    )
+    create(args.output, raw)
+    return info
+
+
+def main():
+    p = argparse.ArgumentParser(prog="hunch", description=__doc__)
+    p.add_argument(
+        "--registry",
+        default=os.getenv("HUNCH_REGISTRY", str(Path.home() / ".hunch/registry")),
+        help="directory, snapshot file or HTTPS snapshot URL",
+    )
+    sub = p.add_subparsers(dest="command", required=True)
+    build = sub.add_parser("build", help="compile a local playbook directory")
+    build.add_argument("directory", type=Path)
+    build.add_argument("output", type=Path)
+    install = sub.add_parser(
+        "install", help="compile an exact public GitHub release directly (requires gh)"
+    )
+    install.add_argument("address", metavar="owner/repo@1.2.3")
+    install.add_argument("output", type=Path)
+    install.add_argument("--sha256")
+    install.add_argument("--commit")
+    init = sub.add_parser("init", help="create a starter recipe")
+    init.add_argument("output", nargs="?", type=Path, default=Path("recipe.json"))
+    sub.add_parser("export", help="write a portable read-only catalog").add_argument(
+        "output", type=Path
+    )
+    for name, description in [
+        ("replay", "evaluate one recorded answer batch"),
+        ("compare", "compare two recipes on the same record"),
+    ]:
+        action = sub.add_parser(name, help=description)
+        action.add_argument("recipe", type=Path)
+        if name == "compare":
+            action.add_argument("other", type=Path)
+        action.add_argument("record", type=Path)
+        action.add_argument("evidence", type=Path)
+        action.add_argument("--assets", type=Path)
+    for name, help_text in [
+        ("validate", "check recipe structure and semantics"),
+        ("inspect", "show the validated recipe"),
+        ("publish", "add a reviewed recipe locally"),
+    ]:
+        sub.add_parser(name, help=help_text).add_argument("file", type=Path)
+    sub.add_parser("search", help="find recipes or list all").add_argument(
+        "query", nargs="?", default=""
+    )
+    pull = sub.add_parser("pull", help="verify and copy an exact revision")
+    pull.add_argument("ref")
+    pull.add_argument("output", type=Path)
+    pull.add_argument("--sha256")
+    args = p.parse_args()
+    try:
+        result = execute(args)
+        print(json.dumps(result, ensure_ascii=True))
+    except FileExistsError:
+        p.error("revision or output already exists; use a new revision or path")
+    except (*reader.ERRORS, HTTPException) as exc:
+        p.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

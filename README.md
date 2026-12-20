@@ -1,0 +1,36 @@
+# Hunch CLI · alpha 2
+
+Build and replay [Hunch Draft 0.2](https://github.com/copyleftdev/hunch/tree/main/0.2) playbooks. Python 3.11+; install from this directory with `uv tool install .`. Direct public repository access needs the GitHub CLI (`gh auth login`). No Hunch registry account, model credentials or specification checkout required.
+
+## Install the release
+
+With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.2). The release also includes SHA256SUMS.
+
+```sh
+uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.2/hunch_playbooks-0.1.0a2-py3-none-any.whl
+hunch --help
+```
+
+To author a playbook, [create a repository from the template](https://github.com/copyleftdev/hunch-template/generate) and follow its README. To find other authors' playbooks, [run the discovery indexer](https://github.com/copyleftdev/hunch-registry#readme). If you already know the repository and version, skip discovery.
+
+## Compare two releases
+
+From a fresh directory, download the synthetic example files and install both versions of [Support Route](https://github.com/copyleftdev/hunch-support-route):
+
+```sh
+git clone --depth 1 --branch v0.1.0-alpha.2 https://github.com/copyleftdev/hunch-cli.git
+cd hunch-cli
+hunch install copyleftdev/hunch-support-route@1.0.0 first.json --sha256 bcf4246b64c38c1d87a99bc5f7b38e7226ce60a7d348b0523a205ae399801712
+hunch install copyleftdev/hunch-support-route@1.1.0 second.json --sha256 52c722bbb1570f1cc159824494fc6c81905c9f36516ef7fe139060b024564243
+hunch compare first.json second.json 0.2/examples/record.json 0.2/examples/evidence.json
+```
+
+Expect review at rule 1, then pass at fallback 2. Replay and comparison work offline. These labels grant no permission to act. Incomplete comparisons return null for `changed`.
+
+`install` bypasses `HUNCH_REGISTRY`. It reads only four data files from an exact public GitHub tag, validates them and writes one compiled JSON recipe. Use lowercase `owner/repo@1.2.3`. Keep the JSON receipt on stdout: it includes repository ID, tag target, commit, source hashes and artifact SHA-256. Supply trusted `--commit` and `--sha256` values on subsequent installs. Tags can move; first use does not authenticate authors. No automatic updates.
+
+`hunch build DIRECTORY output.json` compiles the same files locally: `hunch.toml`, `recipe.json`, `questions.json`, `policy.json`. `hunch init` instead writes a single compiled starter. `validate` and `inspect` read compiled recipes. No repository scripts run.
+
+`publish`, `export`, `search` and `pull` use the separate flat recipe catalog (`--registry` before the command). Publish is local only. Never publish private evidence or records. Remote catalogs are read-only HTTPS snapshots. The discovery index is separate from this legacy catalog.
+
+Run `python -B -m unittest discover -s tests` or `uv build`. The bundled reader and synthetic examples derive from the Apache-2.0 Hunch project; the reader exposes recipe validation for the CLI.
