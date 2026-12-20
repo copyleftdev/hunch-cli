@@ -1,4 +1,4 @@
-# Hunch CLI · alpha 4 (0.1.0a4)
+# Hunch CLI · alpha 5 (0.1.0a5)
 
 Build and replay [Hunch Draft 0.2](https://github.com/copyleftdev/hunch/tree/main/0.2) playbooks. Python 3.11+; install from this directory with `uv tool install .`. Direct public repository access needs the GitHub CLI (`gh auth login`). No Hunch registry account, model credentials or specification checkout required.
 
@@ -19,12 +19,14 @@ Choose a release with examples. Replace the sample address and set the optional 
 
 Use `hunch search support --catalog catalog.json` for a saved catalog. To pin a remote demo use `hunch try owner/repo@1.2.3 --commit "$COMMIT" --sha256 "$ARTIFACT"`.
 
+`hunch search support --public --save-catalog catalog.json` ignores `HUNCH_REGISTRY` for this search and saves the entire public catalog to a new file. Use `--catalog catalog.json` to search that snapshot offline. Snapshots can become stale. Hunch never switches sources on failure, overwrites a snapshot, or saves the example files with the catalog.
+
 ## Install the release
 
-With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.4). The release also includes SHA256SUMS.
+With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.5). The release also includes SHA256SUMS.
 
 ```sh
-uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.4/hunch_playbooks-0.1.0a4-py3-none-any.whl
+uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.5/hunch_playbooks-0.1.0a5-py3-none-any.whl
 hunch --help
 ```
 
@@ -35,7 +37,7 @@ To author a playbook, [create a repository from the template](https://github.com
 From a fresh directory, download the synthetic example files and install both versions of [Support Route](https://github.com/copyleftdev/hunch-support-route):
 
 ```sh
-git clone --depth 1 --branch v0.1.0-alpha.4 https://github.com/copyleftdev/hunch-cli.git
+git clone --depth 1 --branch v0.1.0-alpha.5 https://github.com/copyleftdev/hunch-cli.git
 cd hunch-cli
 hunch install copyleftdev/hunch-support-route@1.0.0 first.json --sha256 bcf4246b64c38c1d87a99bc5f7b38e7226ce60a7d348b0523a205ae399801712
 hunch install copyleftdev/hunch-support-route@1.1.0 second.json --sha256 52c722bbb1570f1cc159824494fc6c81905c9f36516ef7fe139060b024564243

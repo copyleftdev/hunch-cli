@@ -144,7 +144,7 @@ def execute(args):
             import discover
         if cmd == "try":
             return discover.try_examples(args.address, args.commit, args.sha256)
-        return discover.search(args.query, args.catalog)
+        return discover.search(args.query, args.catalog, args.save_catalog)
     if (
         cmd in ("add", "remove", "list")
         or (cmd == "init" and args.project)
@@ -246,7 +246,6 @@ def main():
     p = argparse.ArgumentParser(prog="hunch", description=__doc__)
     p.add_argument(
         "--registry",
-        default=os.getenv("HUNCH_REGISTRY"),
         help="directory, snapshot file or HTTPS snapshot URL",
     )
     sub = p.add_subparsers(dest="command", required=True)
@@ -301,12 +300,36 @@ def main():
         sub.add_parser(name, help=help_text).add_argument("file", type=Path)
     search = sub.add_parser("search", help="find playbooks or list all")
     search.add_argument("query", nargs="?", default="")
-    search.add_argument("--catalog", type=Path, metavar="PATH")
+    source = search.add_mutually_exclusive_group()
+    source.add_argument(
+        "--catalog",
+        type=Path,
+        metavar="PATH",
+        help="search a saved discovery catalog offline",
+    )
+    source.add_argument(
+        "--public",
+        action="store_true",
+        help="use public discovery even when HUNCH_REGISTRY is set",
+    )
+    search.add_argument(
+        "--save-catalog",
+        type=Path,
+        metavar="PATH",
+        help="with --public, save the entire catalog to a new file",
+    )
     pull = sub.add_parser("pull", help="verify and copy an exact revision")
     pull.add_argument("ref")
     pull.add_argument("output", type=Path)
     pull.add_argument("--sha256")
     args = p.parse_args()
+    if args.command == "search" and args.save_catalog and not args.public:
+        p.error("--save-catalog requires --public")
+    if args.command == "search" and args.public:
+        if args.registry is not None:
+            p.error("choose --registry or --public")
+    elif args.registry is None:
+        args.registry = os.getenv("HUNCH_REGISTRY")
     if args.command != "search" and args.registry is None:
         args.registry = str(Path.home() / ".hunch/registry")
     try:
@@ -315,6 +338,14 @@ def main():
     except FileExistsError:
         p.error("revision or output already exists; use a new revision or path")
     except (*reader.ERRORS, HTTPException) as exc:
+        if args.command == "search" and not args.catalog:
+            if args.registry is not None:
+                p.error(
+                    f"legacy registry (--registry or HUNCH_REGISTRY): {exc}; use search --public for public discovery"
+                )
+            p.error(
+                f"public discovery: {exc}; use search --catalog PATH with a saved catalog"
+            )
         p.error(str(exc))
 
 

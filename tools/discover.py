@@ -54,7 +54,7 @@ def matches(row, query):
     return bool(terms) and terms <= words(" ".join(fields))
 
 
-def search(query, path):
+def search(query, path, save=None):
     raw = cli.read(path, cli.MAX_INDEX) if path else cli.download(CATALOG)
     catalog = reader.obj(decode(raw))
     results = []
@@ -72,6 +72,8 @@ def search(query, path):
             reader.check(type(meta["examples"]) is int and 0 <= meta["examples"] <= 8)
         if matches(row, query):
             results.append(row)
+    if save is not None:
+        cli.create(save, raw)
     return results
 
 

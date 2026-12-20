@@ -43,6 +43,52 @@ class CommandTest(unittest.TestCase):
 
 
 class Discovery(CommandTest):
+    def test_save_catalog(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(cli, "download", return_value=CATALOG) as get,
+        ):
+            path = Path(tmp) / "saved.json"
+            args = ("search", "absent", "--public", "--save-catalog", str(path))
+            self.assertEqual(self.command(*args), [])
+            self.assertEqual(path.read_bytes(), CATALOG)
+            get.return_value = b'{"releases":[]}'
+            self.command(*args, error=True)
+            self.assertEqual(path.read_bytes(), CATALOG)
+            get.reset_mock()
+            self.assertEqual(
+                self.command("search", "desk", "--catalog", str(path)), [ROW]
+            )
+            self.command("search", "--catalog", str(path), "--public", error=True)
+            self.command("--registry", "other", "search", "--public", error=True)
+            get.assert_not_called()
+            path.unlink()
+            get.return_value = b'{"releases":[{}]}'
+            self.command(*args, error=True)
+            self.assertFalse(path.exists())
+
+    def test_public_override(self):
+        with (
+            patch.dict("os.environ", HUNCH_REGISTRY="https://unreachable.invalid/"),
+            patch.object(cli, "download", side_effect=OSError("DNS")) as get,
+        ):
+            err = io.StringIO()
+            with (
+                redirect_stderr(err),
+                patch("sys.argv", ["hunch", "search", "desk"]),
+                self.assertRaises(SystemExit),
+            ):
+                cli.main()
+            self.assertIn("--public", err.getvalue())
+            get.assert_called_once_with("https://unreachable.invalid/")
+            get.side_effect = None
+            get.return_value = CATALOG
+            self.assertEqual(self.command("search", "desk", "--public"), [ROW])
+            self.assertEqual(
+                get.call_args.args[0],
+                "https://copyleftdev.github.io/hunch-registry/catalog.json",
+            )
+
     def test_search(self):
         with patch.object(cli, "download", return_value=CATALOG) as get:
             self.assertEqual(self.command("search", "billing"), [ROW])
