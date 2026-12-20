@@ -34,6 +34,17 @@ class Workflow(unittest.TestCase):
         self.assertEqual(p.returncode, 2 if err else 0, p.stderr or p.stdout)
         return p.stderr if err else json.loads(p.stdout)
 
+    def test_project(self):
+        self.cli("init", "--project")
+        self.assertFalse((self.home / "recipe.json").exists())
+        self.assertEqual(self.cli("list"), [])
+        self.assertEqual(self.cli("install", "--offline"), [])
+        self.cli("init", "--project", err=True)
+        self.cli("add", "../bad@1.0.0", err=True)
+        self.cli("install", "--commit", "bad", err=True)
+        self.cli("remove", "a/b", err=True)
+        self.assertEqual(self.cli("init")["ref"], "support-route@1")
+
     def test_exchange(self):
         raw = (EX / "route.json").read_bytes()
         a = self.cli("publish", EX / "route.json")

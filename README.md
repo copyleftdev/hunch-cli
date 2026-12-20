@@ -1,13 +1,13 @@
-# Hunch CLI · alpha 2
+# Hunch CLI · alpha 3
 
 Build and replay [Hunch Draft 0.2](https://github.com/copyleftdev/hunch/tree/main/0.2) playbooks. Python 3.11+; install from this directory with `uv tool install .`. Direct public repository access needs the GitHub CLI (`gh auth login`). No Hunch registry account, model credentials or specification checkout required.
 
 ## Install the release
 
-With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.2). The release also includes SHA256SUMS.
+With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.3). The release also includes SHA256SUMS.
 
 ```sh
-uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.2/hunch_playbooks-0.1.0a2-py3-none-any.whl
+uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.3/hunch_playbooks-0.1.0a3-py3-none-any.whl
 hunch --help
 ```
 
@@ -18,7 +18,7 @@ To author a playbook, [create a repository from the template](https://github.com
 From a fresh directory, download the synthetic example files and install both versions of [Support Route](https://github.com/copyleftdev/hunch-support-route):
 
 ```sh
-git clone --depth 1 --branch v0.1.0-alpha.2 https://github.com/copyleftdev/hunch-cli.git
+git clone --depth 1 --branch v0.1.0-alpha.3 https://github.com/copyleftdev/hunch-cli.git
 cd hunch-cli
 hunch install copyleftdev/hunch-support-route@1.0.0 first.json --sha256 bcf4246b64c38c1d87a99bc5f7b38e7226ce60a7d348b0523a205ae399801712
 hunch install copyleftdev/hunch-support-route@1.1.0 second.json --sha256 52c722bbb1570f1cc159824494fc6c81905c9f36516ef7fe139060b024564243
@@ -32,5 +32,24 @@ Expect review at rule 1, then pass at fallback 2. Replay and comparison work off
 `hunch build DIRECTORY output.json` compiles the same files locally: `hunch.toml`, `recipe.json`, `questions.json`, `policy.json`. `hunch init` instead writes a single compiled starter. `validate` and `inspect` read compiled recipes. No repository scripts run.
 
 `publish`, `export`, `search` and `pull` use the separate flat recipe catalog (`--registry` before the command). Publish is local only. Never publish private evidence or records. Remote catalogs are read-only HTTPS snapshots. The discovery index is separate from this legacy catalog.
+
+## Project dependencies
+
+In a new directory, try these commands or copy pinned commands from the [registry](https://copyleftdev.github.io/hunch-registry/):
+
+```sh
+hunch init --project
+hunch add copyleftdev/hunch-claim-check@1.0.0
+hunch add copyleftdev/hunch-catalog-match@1.0.0
+hunch list
+hunch install --offline
+hunch remove copyleftdev/hunch-claim-check
+```
+
+Commit `hunch.project.json` and `hunch.lock` together. Ignore `.hunch/` and `.hunch-writing/`. Run commands in the project root. The author package's `hunch.toml` and the original `hunch init [OUTPUT]` starter are separate.
+
+On a fresh checkout, `hunch install` fetches each release directly from GitHub and checks the complete receipt against the lock, including owner and repository IDs, exact tag target, commit, four source hashes, recipe reference and artifact digest. It never updates the lock. `--offline` verifies cached recipe bytes and references only; it cannot detect remote changes. `list` reports locked metadata and paths, not cache health. Example: `.hunch/packages/copyleftdev/hunch-claim-check/1.0.0/recipe.json`.
+
+One exact version per repository. `add` accepts trusted `--commit` and `--sha256` pins. Without them the first resolution is trust on first use. `remove` forgets the pin, leaving cached bytes alone. Re-adding is a new trust decision. No automatic upgrades or transitive dependencies. Use a trusted local directory. A failed install may leave verified cache entries; it never overwrites differing bytes. If interrupted, check that no writer is running, restore both metadata files together from version control and remove the empty `.hunch-writing` directory before retrying.
 
 Run `python -B -m unittest discover -s tests` or `uv build`. The bundled reader and synthetic examples derive from the Apache-2.0 Hunch project; the reader exposes recipe validation for the CLI.

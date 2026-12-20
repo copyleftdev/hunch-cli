@@ -137,6 +137,16 @@ def catalog(location):
 
 def execute(args):
     cmd = args.command
+    if (
+        cmd in ("add", "remove", "list")
+        or (cmd == "init" and args.project)
+        or (cmd == "install" and args.address is None)
+    ):
+        if __package__:
+            from . import project
+        else:
+            import project
+        return project.run(args)
     if cmd in ("install", "build"):
         if __package__:
             from . import package
@@ -146,6 +156,10 @@ def execute(args):
             raw = package.local(args.directory)
             info, _ = entry(raw)
         else:
+            require(
+                args.output is not None and not args.offline,
+                "direct install requires ADDRESS OUTPUT and network access",
+            )
             info, raw = package.fetch(package.gh, args.address)
             require(
                 args.sha256 is None or args.sha256 == info["artifact"],
@@ -164,7 +178,7 @@ def execute(args):
         )
         raw = read(path)
         info = summary(raw, parse(raw))
-        create(args.output, raw)
+        create(args.output or Path("recipe.json"), raw)
         return info
     if cmd in ("replay", "compare"):
         record = reader.decode(read(args.record, MAX_INDEX))
@@ -232,14 +246,29 @@ def main():
     build.add_argument("directory", type=Path)
     build.add_argument("output", type=Path)
     install = sub.add_parser(
-        "install", help="compile an exact public GitHub release directly (requires gh)"
+        "install", help="restore project lock or install ADDRESS OUTPUT directly"
     )
-    install.add_argument("address", metavar="owner/repo@1.2.3")
-    install.add_argument("output", type=Path)
-    install.add_argument("--sha256")
-    install.add_argument("--commit")
-    init = sub.add_parser("init", help="create a starter recipe")
-    init.add_argument("output", nargs="?", type=Path, default=Path("recipe.json"))
+    install.add_argument("address", nargs="?", metavar="owner/repo@1.2.3")
+    install.add_argument("output", nargs="?", type=Path)
+    install.add_argument(
+        "--offline", action="store_true", help="verify local project packages only"
+    )
+    add = sub.add_parser("add", help="pin a project dependency")
+    add.add_argument("address", metavar="owner/repo@1.2.3")
+    for command in (install, add):
+        command.add_argument("--sha256")
+        command.add_argument("--commit")
+    sub.add_parser("list", help="list locked packages and paths")
+    sub.add_parser(
+        "remove", help="forget a dependency, retaining its cache"
+    ).add_argument("name", metavar="owner/repo")
+    init = sub.add_parser("init", help="create a starter recipe or project")
+    init.add_argument("output", nargs="?", type=Path)
+    init.add_argument(
+        "--project",
+        action="store_true",
+        help="create project manifest and lock instead",
+    )
     sub.add_parser("export", help="write a portable read-only catalog").add_argument(
         "output", type=Path
     )
