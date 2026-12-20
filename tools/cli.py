@@ -148,7 +148,13 @@ def execute(args):
             return discover.doctor(args.directory, args.repo, args.query)
         if cmd == "try":
             return discover.try_examples(args.address, args.commit, args.sha256)
-        return discover.search(args.query, args.catalog, args.save_catalog)
+        return discover.search(
+            args.query,
+            args.catalog,
+            args.save_catalog,
+            status=args.status,
+            refresh=args.refresh,
+        )
     if (
         cmd in ("add", "remove", "list")
         or (cmd == "init" and args.project)
@@ -322,7 +328,17 @@ def main():
         sub.add_parser(name, help=help_text).add_argument("file", type=Path)
     search = sub.add_parser("search", help="find playbooks or list all")
     search.add_argument("query", nargs="?", default="")
+    search.add_argument(
+        "--status",
+        action="store_true",
+        help="include discovery source and snapshot age in seconds",
+    )
     source = search.add_mutually_exclusive_group()
+    source.add_argument(
+        "--refresh",
+        metavar="OWNER/REPO",
+        help="check one public playbook repository directly via gh; no installation",
+    )
     source.add_argument(
         "--catalog",
         type=Path,
@@ -347,11 +363,20 @@ def main():
     args = p.parse_args()
     if args.command == "search" and args.save_catalog and not args.public:
         p.error("--save-catalog requires --public")
-    if args.command == "search" and args.public:
+    if args.command == "search" and (args.public or args.refresh is not None):
         if args.registry is not None:
-            p.error("choose --registry or --public")
+            p.error("choose --registry, --public or --refresh")
     elif args.registry is None:
         args.registry = os.getenv("HUNCH_REGISTRY")
+    if (
+        args.command == "search"
+        and args.status
+        and not args.catalog
+        and args.registry is not None
+    ):
+        p.error(
+            "legacy registry has no discovery status; choose --public or --catalog PATH"
+        )
     if args.command != "search" and args.registry is None:
         args.registry = str(Path.home() / ".hunch/registry")
     try:
@@ -359,12 +384,16 @@ def main():
         print(json.dumps(result, ensure_ascii=True))
         if args.command == "doctor" and args.strict:
             assert isinstance(result, dict)
-            if result["matched"] < len(args.query):
+            matched = result["matched"]
+            assert isinstance(matched, int)
+            if matched < len(args.query):
                 raise SystemExit(1)
     except FileExistsError:
         p.error("revision or output already exists; use a new revision or path")
     except (*reader.ERRORS, HTTPException) as exc:
         if args.command == "search" and not args.catalog:
+            if args.refresh is not None:
+                p.error(f"direct GitHub discovery: {exc}")
             if args.registry is not None:
                 p.error(
                     f"legacy registry (--registry or HUNCH_REGISTRY): {exc}; use search --public for public discovery"

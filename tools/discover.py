@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -113,11 +114,83 @@ def doctor(directory, repo, queries):
     )
 
 
-def search(query, path, save=None):
-    raw = cli.read(path, cli.MAX_INDEX) if path else cli.download(CATALOG)
-    catalog = reader.obj(decode(raw))
+def age(stamp):
+    if isinstance(stamp, str) and re.fullmatch(
+        r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:Z|\+00:00)", stamp
+    ):
+        try:
+            delta = datetime.now(timezone.utc) - datetime.fromisoformat(stamp)
+            if delta.days >= 0:
+                return int(delta.total_seconds())
+        except ValueError:
+            pass
+    return None
+
+
+def direct(repo) -> dict:
+    """One current GitHub observation, not an update to accepted pin history."""
+    cli.require(
+        re.fullmatch(rf"{cli.PART}/{cli.PART}", repo), "expected lowercase owner/repo"
+    )
+    get = package.gh
+    try:
+        meta = get("repos/" + repo)
+        cli.require(
+            meta["full_name"].lower() == repo
+            and package.TOPIC in meta["topics"]
+            and all(
+                meta[k] is False for k in ("private", "archived", "disabled", "fork")
+            ),
+            "not an eligible public playbook repository",
+        )
+        rid, owner = meta["id"], meta["owner"]["id"]
+        cli.require(
+            all(type(x) is int and x > 0 for x in (rid, owner)),
+            "invalid repository identity",
+        )
+        tags = reader.seq(get(f"repositories/{rid}/tags?per_page=100"))
+        cli.require(len(tags) < 100, "100-tag limit; refusing partial results")
+        rows = []
+        revisions = {}
+        for item in tags:
+            tag = item["name"]
+            if not package.version.fullmatch(tag):
+                continue
+            pin, _ = package.release(get, meta, tag, discovery=True)
+            cli.require(
+                pin["commit"] == item["commit"]["sha"], "tag changed during scan"
+            )
+            cli.require(
+                revisions.setdefault(pin["recipe"], pin["artifact"]) == pin["artifact"],
+                "revision changed",
+            )
+            row = dict(address=repo + "@" + tag, repo_id=str(rid), owner_id=owner)
+            for field in ("target", "commit", "artifact", "recipe", "discovery"):
+                if field in pin:
+                    row[field] = pin[field]
+            rows.append(row)
+    except (KeyError, TypeError, AttributeError, IndexError) as exc:
+        raise ValueError("invalid GitHub release response") from exc
+    return dict(
+        updated=datetime.now(timezone.utc).isoformat(timespec="seconds"), releases=rows
+    )
+
+
+def search(query, path, save=None, *, status=False, refresh=None):
+    if refresh is not None:
+        cli.require(save is None, "cannot save a direct check as a public catalog")
+        raw = None
+        catalog = direct(refresh)
+        source = "github:" + refresh
+    else:
+        raw = cli.read(path, cli.MAX_INDEX) if path else cli.download(CATALOG)
+        catalog = reader.obj(decode(raw))
+        source = "catalog" if path else "public"
     results = []
-    for row in reader.seq(catalog.get("releases")):
+    releases = catalog.get("releases")
+    if not isinstance(releases, list):
+        raise ValueError("expected catalog releases")
+    for row in releases:
         reader.obj(row)
         for key in ("address", "recipe", "artifact", "commit"):
             reader.text(row.get(key))
@@ -131,8 +204,29 @@ def search(query, path, save=None):
             reader.check(type(meta["examples"]) is int and 0 <= meta["examples"] <= 8)
         if matches(row, query):
             results.append(row)
+
+    def order(row):
+        repo, _, tag = row["address"].partition("@")
+        version = (
+            tuple(-int(x) for x in tag.removeprefix("v").split("."))
+            if re.fullmatch(VERSION, tag)
+            else (1,)
+        )
+        return repo, version
+
+    results.sort(key=order)
     if save is not None:
+        assert raw is not None
         cli.create(save, raw)
+    if status:
+        stamp = catalog.get("updated")
+        seconds = age(stamp)
+        return dict(
+            source=source,
+            updated=stamp if seconds is not None else None,
+            age_seconds=seconds,
+            releases=results,
+        )
     return results
 
 

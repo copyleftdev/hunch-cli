@@ -43,6 +43,73 @@ class CommandTest(unittest.TestCase):
 
 
 class Discovery(CommandTest):
+    def test_status(self):
+        with patch.object(cli, "download") as get:
+            for stamp in (None, "today", "2099-01-01T00:00:00Z", "2025-01-01T00:00:00"):
+                get.return_value = json.dumps(dict(updated=stamp, releases=[])).encode()
+                report = self.command("search", "--public", "--status")
+                assert isinstance(report, dict)
+                self.assertIsNone(report["age_seconds"])
+            get.return_value = json.dumps(
+                dict(updated="2020-01-01T00:00:00+00:00", releases=[ROW])
+            ).encode()
+            report = self.command("search", "--public", "--status")
+            assert isinstance(report, dict)
+            self.assertEqual(report["releases"], [ROW])
+            self.assertGreater(report["age_seconds"], 0)
+            self.assertEqual(report["source"], "public")
+
+    def test_refresh(self):
+        args = ("search", "--refresh", "org/desk", "--status")
+        meta = dict(
+            id=42,
+            owner={"id": 2},
+            full_name="org/desk",
+            private=False,
+            fork=False,
+            archived=False,
+            disabled=False,
+            topics=[package.TOPIC],
+        )
+        tag = dict(name="v1.2.3", commit=dict(sha=ROW["commit"]))
+        pin = dict(ROW, target="c" * 40, demo="private", source={})
+        with (
+            patch.object(cli, "download") as hosted,
+            patch.object(package, "gh", side_effect=[meta, [tag]]) as gh,
+            patch.object(package, "release", return_value=(pin, None)),
+        ):
+            result = self.command(*args)
+            assert isinstance(result, dict)
+            self.assertEqual(result["source"], "github:org/desk")
+            self.assertEqual(
+                result["releases"],
+                [dict(ROW, repo_id="42", owner_id=2, target="c" * 40)],
+            )
+            for extra in [("--catalog", "x"), ("--public",), ("--save-catalog", "x")]:
+                self.command(*args, *extra, error=True)
+            self.command("search", "--refresh", "../desk", error=True)
+            for tags in (
+                [tag] * 100,
+                [dict(tag, commit=dict(sha="d" * 40))],
+                OSError("offline"),
+            ):
+                gh.side_effect = [meta, tags]
+                self.command(*args, error=True)
+            hosted.assert_not_called()
+
+    def test_newest_matching(self):
+        meta = ROW["discovery"]
+        assert isinstance(meta, dict)
+        new = dict(
+            ROW, address="org/desk@v1.10.0", discovery=dict(meta, keywords=["other"])
+        )
+        with patch.object(
+            cli, "download", return_value=json.dumps(dict(releases=[ROW, new])).encode()
+        ):
+            self.assertEqual(self.command("search", "desk", "--public"), [new, ROW])
+            for query in ("refund", "org/desk@1.2.3"):
+                self.assertEqual(self.command("search", query, "--public"), [ROW])
+
     def test_save_catalog(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
