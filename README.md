@@ -1,13 +1,30 @@
-# Hunch CLI · alpha 3
+# Hunch CLI · alpha 4 (0.1.0a4)
 
 Build and replay [Hunch Draft 0.2](https://github.com/copyleftdev/hunch/tree/main/0.2) playbooks. Python 3.11+; install from this directory with `uv tool install .`. Direct public repository access needs the GitHub CLI (`gh auth login`). No Hunch registry account, model credentials or specification checkout required.
 
-## Install the release
+## Search and try
 
-With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.3). The release also includes SHA256SUMS.
+[Install the release](#install-the-release), then try a playbook without cloning it:
 
 ```sh
-uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.3/hunch_playbooks-0.1.0a3-py3-none-any.whl
+hunch search "README vs CLI help"
+hunch try copyleftdev/hunch-doc-drift@1.1.0
+# From a local playbook checkout instead:
+hunch try .
+```
+
+Search reads the [public catalog](https://copyleftdev.github.io/hunch-registry/catalog.json) or a saved copy. JSON results include the release address, commit, artifact SHA-256 and any discovery metadata. Search by address or recipe substring, or combine whole words from descriptions, categories, keywords and identities. A catalog listing is not an endorsement.
+
+Choose a release with examples. Replace the sample address and set the optional pins from a trusted source. `try` verifies the root `hunch.examples.json` against the release digest at the same commit, or uses the current playbook directory with `try .`. It replays 1–8 recorded cases without installing, running repository code, calling a model or loading assets. Success prints only names and decisions, e.g. `[{"name":"ticket-1","decision":["review",1]}]`. Invalid, incomplete or mismatched examples fail the entire command.
+
+Use `hunch search support --catalog catalog.json` for a saved catalog. To pin a remote demo use `hunch try owner/repo@1.2.3 --commit "$COMMIT" --sha256 "$ARTIFACT"`.
+
+## Install the release
+
+With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.4). The release also includes SHA256SUMS.
+
+```sh
+uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.4/hunch_playbooks-0.1.0a4-py3-none-any.whl
 hunch --help
 ```
 
@@ -18,7 +35,7 @@ To author a playbook, [create a repository from the template](https://github.com
 From a fresh directory, download the synthetic example files and install both versions of [Support Route](https://github.com/copyleftdev/hunch-support-route):
 
 ```sh
-git clone --depth 1 --branch v0.1.0-alpha.3 https://github.com/copyleftdev/hunch-cli.git
+git clone --depth 1 --branch v0.1.0-alpha.4 https://github.com/copyleftdev/hunch-cli.git
 cd hunch-cli
 hunch install copyleftdev/hunch-support-route@1.0.0 first.json --sha256 bcf4246b64c38c1d87a99bc5f7b38e7226ce60a7d348b0523a205ae399801712
 hunch install copyleftdev/hunch-support-route@1.1.0 second.json --sha256 52c722bbb1570f1cc159824494fc6c81905c9f36516ef7fe139060b024564243
@@ -31,7 +48,7 @@ Expect review at rule 1, then pass at fallback 2. Replay and comparison work off
 
 `hunch build DIRECTORY output.json` compiles the same files locally: `hunch.toml`, `recipe.json`, `questions.json`, `policy.json`. `hunch init` instead writes a single compiled starter. `validate` and `inspect` read compiled recipes. No repository scripts run.
 
-`publish`, `export`, `search` and `pull` use the separate flat recipe catalog (`--registry` before the command). Publish is local only. Never publish private evidence or records. Remote catalogs are read-only HTTPS snapshots. The discovery index is separate from this legacy catalog.
+`publish`, `export` and `pull` use the separate flat recipe catalog. For legacy search, pass `--registry` before `search` or set `HUNCH_REGISTRY`; `--catalog` selects discovery instead. Publish is local only. Never publish private evidence or records. Remote catalogs are read-only HTTPS snapshots.
 
 ## Project dependencies
 

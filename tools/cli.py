@@ -114,14 +114,14 @@ def download(url):
         require(response.status == 200, f"registry returned HTTP {response.status}")
         raw = response.read(MAX_INDEX + 1)
         require(len(raw) <= MAX_INDEX, "catalog exceeds 16 MiB")
-        return snapshot(raw)
+        return raw
     finally:
         conn.close()
 
 
 def catalog(location):
     if "://" in location:
-        return download(location)
+        return snapshot(download(location))
     root = Path(location)
     if root.is_file():
         return snapshot(read(root, MAX_INDEX))
@@ -137,6 +137,14 @@ def catalog(location):
 
 def execute(args):
     cmd = args.command
+    if cmd == "try" or (cmd == "search" and (args.catalog or args.registry is None)):
+        if __package__:
+            from . import discover
+        else:
+            import discover
+        if cmd == "try":
+            return discover.try_examples(args.address, args.commit, args.sha256)
+        return discover.search(args.query, args.catalog)
     if (
         cmd in ("add", "remove", "list")
         or (cmd == "init" and args.project)
@@ -238,7 +246,7 @@ def main():
     p = argparse.ArgumentParser(prog="hunch", description=__doc__)
     p.add_argument(
         "--registry",
-        default=os.getenv("HUNCH_REGISTRY", str(Path.home() / ".hunch/registry")),
+        default=os.getenv("HUNCH_REGISTRY"),
         help="directory, snapshot file or HTTPS snapshot URL",
     )
     sub = p.add_subparsers(dest="command", required=True)
@@ -255,7 +263,9 @@ def main():
     )
     add = sub.add_parser("add", help="pin a project dependency")
     add.add_argument("address", metavar="owner/repo@1.2.3")
-    for command in (install, add):
+    trial = sub.add_parser("try", help="replay verified examples without installing")
+    trial.add_argument("address", metavar="ADDRESS")
+    for command in (install, add, trial):
         command.add_argument("--sha256")
         command.add_argument("--commit")
     sub.add_parser("list", help="list locked packages and paths")
@@ -289,14 +299,16 @@ def main():
         ("publish", "add a reviewed recipe locally"),
     ]:
         sub.add_parser(name, help=help_text).add_argument("file", type=Path)
-    sub.add_parser("search", help="find recipes or list all").add_argument(
-        "query", nargs="?", default=""
-    )
+    search = sub.add_parser("search", help="find playbooks or list all")
+    search.add_argument("query", nargs="?", default="")
+    search.add_argument("--catalog", type=Path, metavar="PATH")
     pull = sub.add_parser("pull", help="verify and copy an exact revision")
     pull.add_argument("ref")
     pull.add_argument("output", type=Path)
     pull.add_argument("--sha256")
     args = p.parse_args()
+    if args.command != "search" and args.registry is None:
+        args.registry = str(Path.home() / ".hunch/registry")
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=True))

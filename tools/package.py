@@ -78,7 +78,98 @@ def gh(path):
         raise OSError("API unavailable") from e
 
 
-def release(get, meta, tag, prior=None):
+DISCOVERY = "hunch.discovery.json"
+EXAMPLES = "hunch.examples.json"
+
+
+def validate_discovery(info, demo=None):
+    cli.reader.obj(info, "description category keywords examples")
+    desc = cli.reader.text(info["description"])
+    check(
+        desc.isprintable() and desc.strip() and len(desc) <= 240, "invalid description"
+    )
+    words = cli.reader.seq(info["keywords"])
+    check(1 <= len(words) <= 12, "invalid keywords")
+    for word in [info["category"], *words]:
+        check(
+            re.fullmatch("[a-z0-9][a-z0-9-]{0,31}", cli.reader.text(word)),
+            "invalid discovery slug",
+        )
+    check(len(set(words)) == len(words), "duplicate keyword")
+    count = info["examples"]
+    check(type(count) is int and 0 <= count <= 8, "invalid example count")
+    if count:
+        check(
+            isinstance(demo, str) and re.fullmatch("[a-f0-9]{64}", demo),
+            "invalid demo digest",
+        )
+    else:
+        check(demo is None, "unexpected demo digest")
+
+
+def metadata(raw):
+    info = cli.reader.obj(
+        json.loads(raw.decode(), object_pairs_hook=cli.reader.distinct_object)
+    )
+    demo = info.pop("demo", None)
+    validate_discovery(info, demo)
+    return dict(discovery=info, **({"demo": demo} if demo else {}))
+
+
+def _root(get, base, commit):
+    tree = get(base + "commits/" + commit)["tree"]["sha"]
+    root = get(base + "trees/" + tree)
+    check(not root["truncated"], "partial tree")
+    return {r["path"]: r for r in root["tree"]}
+
+
+def _row(rows, name, limit):
+    check(name in rows, "missing " + name)
+    row = rows[name]
+    check(
+        row["type"] == "blob" and row["mode"] == "100644" and 0 <= row["size"] <= limit,
+        "invalid source: " + name,
+    )
+    return row
+
+
+def _blob(get, base, rows, name, limit=cli.MAX_RECIPE):
+    row = _row(rows, name, limit)
+    blob = get(base + "blobs/" + row["sha"])
+    check(blob["encoding"] == "base64", "encoding")
+    raw = base64.b64decode("".join(blob["content"].split()), validate=True)
+    check(len(raw) == row["size"], "size")
+    return raw
+
+
+def _verified(raw, digest):
+    check(hashlib.sha256(raw).hexdigest() == digest, "example digest mismatch")
+    return raw
+
+
+def example_blob(get, pin):
+    check(pin.get("demo"), "no published examples for this release")
+    base = f"repositories/{pin['repo_id']}/git/"
+    rows = _root(get, base, pin["commit"])
+    return _verified(_blob(get, base, rows, EXAMPLES), pin["demo"])
+
+
+def local_examples(directory):
+    def read(name, limit):
+        path = directory / name
+        check(
+            not path.is_symlink() and path.is_file(), "expected regular file: " + name
+        )
+        return cli.read(path, limit)
+
+    pin = metadata(read(DISCOVERY, 4096))
+    check(pin.get("demo"), "no published examples")
+    return pin["discovery"]["examples"], _verified(
+        read(EXAMPLES, cli.MAX_RECIPE), pin["demo"]
+    )
+
+
+def release(get, meta, tag, prior=None, *, discovery=False):
     check(version.fullmatch(tag), "invalid version")
     base = f"repositories/{meta['id']}/git/"
     obj = get(base + "ref/tags/" + tag)["object"]
@@ -90,24 +181,13 @@ def release(get, meta, tag, prior=None):
         obj = get(base + "tags/" + target)["object"]
     check(obj["type"] == "commit", "unsupported target")
     commit = obj["sha"]
-    tree = get(base + "commits/" + commit)["tree"]["sha"]
-    root = get(base + "trees/" + tree)
-    check(not root["truncated"], "partial tree")
-    rows = {r["path"]: r for r in root["tree"]}
-    files = {}
-    for name in FILES:
-        check(name in rows, "missing " + name)
-        row = rows[name]
-        check(
-            row["type"] == "blob"
-            and row["mode"] == "100644"
-            and row["size"] <= cli.MAX_RECIPE,
-            "invalid source",
-        )
-        blob = get(base + "blobs/" + row["sha"])
-        check(blob["encoding"] == "base64", "encoding")
-        files[name] = base64.b64decode("".join(blob["content"].split()), validate=True)
-        check(len(files[name]) == row["size"], "size")
+    rows = _root(get, base, commit)
+    files = {name: _blob(get, base, rows, name) for name in FILES}
+    extra = {}
+    if discovery and DISCOVERY in rows:
+        extra = metadata(_blob(get, base, rows, DISCOVERY, 4096))
+        if "demo" in extra:
+            _row(rows, EXAMPLES, cli.MAX_RECIPE)
     proof = {}
     repo = meta["full_name"].lower()
     raw = resolve(repo, tag, files, proof)
@@ -115,6 +195,7 @@ def release(get, meta, tag, prior=None):
         target=target,
         commit=commit,
         recipe=cli.entry(raw)[0]["ref"],
+        **extra,
         **proof[repo + "@" + tag],
     ), raw
 
@@ -130,7 +211,7 @@ def local(directory):
     return compile_recipe(files)
 
 
-def fetch(get, address):
+def fetch(get, address, *, discovery=False):
     match = re.fullmatch(
         rf"({cli.PART}/{cli.PART})@v?([0-9]+[.][0-9]+[.][0-9]+)", address
     )
@@ -144,7 +225,7 @@ def fetch(get, address):
         and not meta["disabled"],
         "unavailable or renamed",
     )
-    pin, raw = release(get, meta, "v" + number)
+    pin, raw = release(get, meta, "v" + number, discovery=discovery)
     return dict(
         pin,
         host="github.com",
