@@ -3,7 +3,9 @@
 import base64
 import hashlib
 import json
+import os
 import re
+import stat
 import subprocess
 import tomllib
 from typing import TYPE_CHECKING
@@ -200,15 +202,44 @@ def release(get, meta, tag, prior=None, *, discovery=False):
     ), raw
 
 
-def local_files(directory):
-    files = {}
-    for name in FILES:
-        path = directory / name
+def read_regular(path, limit, *, optional=False):
+    message = (
+        "expected regular test file"
+        if optional
+        else f"expected regular file: {path.name}"
+    )
+    try:
+        before = path.lstat()
+    except FileNotFoundError as exc:
+        if optional:
+            return None
+        raise ValueError(message) from exc
+    if optional:
+        check(not stat.S_ISLNK(before.st_mode), "symlinked tests")
+    check(stat.S_ISREG(before.st_mode), message)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
         check(
-            not path.is_symlink() and path.is_file(), f"expected regular file: {name}"
+            stat.S_ISREG(opened.st_mode) and os.path.samestat(before, opened), message
         )
-        files[name] = cli.read(path)
-    return files
+        # Without O_NOFOLLOW even a link back to the original inode must fail.
+        current = path.lstat()
+        check(
+            stat.S_ISREG(current.st_mode) and os.path.samestat(opened, current), message
+        )
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(limit + 1)
+    finally:
+        os.close(fd)
+    check(len(data) <= limit, "file too large")
+    return data
+
+
+def local_files(directory):
+    return {name: read_regular(directory / name, cli.MAX_RECIPE) for name in FILES}
 
 
 def local(directory):

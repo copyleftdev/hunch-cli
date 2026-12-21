@@ -1,10 +1,33 @@
-# Hunch CLI · alpha 7 (0.1.0a7)
+# Hunch CLI · alpha 8 (0.1.0a8)
 
 Build and replay [Hunch Draft 0.2](https://github.com/copyleftdev/hunch/tree/main/0.2) playbooks. Python 3.11+; install from this directory with `uv tool install .`. Direct public repository access needs the GitHub CLI (`gh auth login`). No Hunch registry account, model credentials or specification checkout required.
 
+## Test confidence boundaries
+
+Run `hunch test . --boundaries` in a local author package. This checks synthetic policy inputs only, without reading evidence, contacting a registry or calling a model. It supports policies over choice and confidence bound to the same Choice question.
+
+An optional `hunch.tests.json` freezes your expectations. For Support Route 1.1.0:
+
+```json
+{
+  "version": "1",
+  "boundaries": [
+    {"choice":"billing", "cutoff":0.90, "expected":[["review",1],["pass",2],["pass",2]]}
+  ],
+  "cases": [
+    {"choice":"__review__", "confidence":0.99, "expected":["review",0]},
+    {"choice":"__review__", "confidence":0.10, "expected":["review",0]}
+  ]
+}
+```
+
+Each triple tests the nearest binary64 value below the declared cutoff, equality, then the nearest above. Use an interior cutoff (0 < cutoff < 1); use individual cases for endpoint checks. Each expectation includes the decision and zero-based rule index (rule count for fallback). A rule reorder can change the index without changing the label. Keep the test values fixed when changing policy. Add a group for each boundary you want protected. Passing checks only verifies the listed inputs, not model quality or exhaustive coverage.
+
+Exit 0 means all expectations matched. Exit 1 means a mismatch or `unverified`: without the file, the CLI shows observations for all choices at current confidence boundaries within [0,1] but cannot infer your intent. Exit 2 means invalid input or unsupported policy. The local file is not compiled or installed. Use a regular file up to 64 KiB with at least one group, at most 128 groups and controls combined, and up to 64 choices of 128 characters each.
+
 ## Check discovery before publishing
 
-Run this from a playbook directory after [installing alpha 7](#install-the-release):
+Run this from a playbook directory after [installing alpha 8](#install-the-release):
 
 ```sh
 hunch doctor . --repo owner/repo --query "billing tickets" --query "ticket routing" --strict
@@ -47,10 +70,10 @@ Discovery lists the highest matching package version first within each repositor
 
 ## Install the release
 
-With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.7). The release also includes SHA256SUMS.
+With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.8). The release also includes SHA256SUMS.
 
 ```sh
-uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.7/hunch_playbooks-0.1.0a7-py3-none-any.whl
+uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.8/hunch_playbooks-0.1.0a8-py3-none-any.whl
 hunch --help
 ```
 
@@ -61,7 +84,7 @@ To author a playbook, [create a repository from the template](https://github.com
 From a fresh directory, download the synthetic example files and install both versions of [Support Route](https://github.com/copyleftdev/hunch-support-route):
 
 ```sh
-git clone --depth 1 --branch v0.1.0-alpha.7 https://github.com/copyleftdev/hunch-cli.git
+git clone --depth 1 --branch v0.1.0-alpha.8 https://github.com/copyleftdev/hunch-cli.git
 cd hunch-cli
 hunch install copyleftdev/hunch-support-route@1.0.0 first.json --sha256 bcf4246b64c38c1d87a99bc5f7b38e7226ce60a7d348b0523a205ae399801712
 hunch install copyleftdev/hunch-support-route@1.1.0 second.json --sha256 52c722bbb1570f1cc159824494fc6c81905c9f36516ef7fe139060b024564243

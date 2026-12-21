@@ -137,6 +137,12 @@ def catalog(location):
 
 def execute(args):
     cmd = args.command
+    if cmd == "test":
+        if __package__:
+            from . import boundaries
+        else:
+            import boundaries
+        return boundaries.run(args.directory)
     if cmd in ("try", "doctor") or (
         cmd == "search" and (args.catalog or args.registry is None)
     ):
@@ -272,6 +278,10 @@ def main():
     )
     add = sub.add_parser("add", help="pin a project dependency")
     add.add_argument("address", metavar="owner/repo@1.2.3")
+    test = sub.add_parser("test", help="check local policy expectations offline")
+    test.add_argument("directory", nargs="?", type=Path, default=Path("."))
+    test.add_argument("--boundaries", action="store_true", required=True,
+                      help="probe confidence cutoffs and verify hunch.tests.json")
     doctor = sub.add_parser(
         "doctor", help="check local discovery keywords and search phrases offline"
     )
@@ -382,6 +392,10 @@ def main():
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=True))
+        if args.command == "test":
+            assert isinstance(result, dict)
+            if result["status"] != "passed":
+                raise SystemExit(1)
         if args.command == "doctor" and args.strict:
             assert isinstance(result, dict)
             matched = result["matched"]
