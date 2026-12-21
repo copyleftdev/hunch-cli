@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hunch-playbooks"
-version = "0.1.0a9"
+version = "0.1.0a10"
 requires-python = ">=3.11"
 description = "Registry and offline replay CLI for Hunch Draft 0.2"
 license = "Apache-2.0"
@@ -13,7 +13,7 @@ license = "Apache-2.0"
 hunch = "hunch_cli.cli:main"
 
 [tool.hatch.build.targets.wheel]
-only-include = ["tools/cli.py", "tools/audit.py", "tools/boundaries.py", "tools/discover.py", "tools/package.py", "tools/project.py", "tools/reader.py", "tools/__init__.py"]
+only-include = ["tools/cli.py", "tools/audit.py", "tools/boundaries.py", "tools/malformed.py", "tools/discover.py", "tools/package.py", "tools/project.py", "tools/reader.py", "tools/__init__.py"]
 
 [tool.hatch.build.targets.wheel.sources]
 "tools" = "hunch_cli"
@@ -22,4 +22,4 @@ only-include = ["tools/cli.py", "tools/audit.py", "tools/boundaries.py", "tools/
 "0.2/examples/route.json" = "hunch_cli/route.json"
 
 [tool.hatch.build.targets.sdist]
-include = ["/tools/cli.py", "/tools/audit.py", "/tools/boundaries.py", "/tools/discover.py", "/tools/package.py", "/tools/project.py", "/tools/reader.py", "/tools/__init__.py", "/0.2/examples/route.json", "/LICENSE", "/pyproject.toml"]
+include = ["/tools/cli.py", "/tools/audit.py", "/tools/boundaries.py", "/tools/malformed.py", "/tools/discover.py", "/tools/package.py", "/tools/project.py", "/tools/reader.py", "/tools/__init__.py", "/0.2/examples/route.json", "/LICENSE", "/pyproject.toml"]

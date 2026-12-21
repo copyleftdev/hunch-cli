@@ -223,7 +223,8 @@ def validate_recipe(recipe):
     return table, bindings
 
 
-def replay(recipe, record, evidence, assets, *, observe=None):
+def prepare_replay(recipe, record, evidence, assets):
+    """Validate inputs and bindings without comparing any policy rules."""
     table, bindings = validate_recipe(recipe)
 
     complete = evidence_complete(recipe["inputs"], evidence, assets)
@@ -243,12 +244,20 @@ def replay(recipe, record, evidence, assets, *, observe=None):
         check(qid in recorded)
         validate_answer(recorded[qid], answer)
     if not complete:
-        return ["incomplete", -1]
+        return None
     data = {
         key: answers[qid][member]
         for key, (qid, member) in bindings.items()
         if qid in answers
     }
+    return (table, data) if table.required <= data.keys() else None
+
+
+def replay(recipe, record, evidence, assets, *, observe=None):
+    ready = prepare_replay(recipe, record, evidence, assets)
+    if ready is None:
+        return ["incomplete", -1]
+    table, data = ready
     return table.decide(data, observe=observe)
 
 

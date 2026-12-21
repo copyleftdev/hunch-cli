@@ -1,6 +1,7 @@
 """Offline CLI artifacts, not part of the Hunch wire specification."""
 
 import hashlib
+import uuid
 from typing import TYPE_CHECKING
 
 if __package__ or TYPE_CHECKING:
@@ -85,22 +86,39 @@ def evidence_id(recipe, evidence):
     return digest(cli.encode(evidence))
 
 
-def evaluate(recipe, development, cases):
-    reader.check(reader.seq(development) and 1 <= len(reader.seq(cases)) <= 10000)
+class DatasetError(ValueError):
+    """Only fixed messages suitable for private preflight."""
+
+
+def evaluate(recipe, development, cases, *, check_only):
+    if not reader.seq(development):
+        raise DatasetError("empty development set")
+    if not reader.seq(cases):
+        raise DatasetError("empty case set")
+    if len(cases) > 10000:
+        raise DatasetError("more than 10000 cases")
     seen = {evidence_id(recipe, value) for value in development}
     held = set()
     errors = 0
     for case in cases:
         reader.obj(case, "record expected")
-        reader.check(case["expected"] in reader.LABELS)
+        if case["expected"] not in reader.LABELS:
+            raise DatasetError("invalid label")
         record = reader.obj(case["record"], "request answers")
         evidence = reader.obj(record["request"]).get("evidence")
         key = evidence_id(recipe, evidence)
-        reader.check(key not in seen and key not in held)
+        if key in seen:
+            raise DatasetError("development overlap")
+        if key in held:
+            raise DatasetError("duplicate case evidence")
         held.add(key)
-        label, index = reader.replay(recipe, record, evidence, None)
-        reader.check(index >= 0)
-        errors += label != case["expected"]
+        ready = reader.prepare_replay(recipe, record, evidence, None)
+        if ready is None:
+            raise DatasetError("incomplete or mismatched record")
+        if not check_only:
+            table, data = ready
+            label, _ = table.decide(data)
+            errors += label != case["expected"]
     return held, errors
 
 
@@ -113,27 +131,54 @@ def holdout(args):
         "use an existing private ledger directory",
     )
     try:
-        dev = reader.decode(load(args.development, cli.MAX_INDEX))
-        cases = reader.decode(load(args.cases, cli.MAX_INDEX))
-        held, errors = evaluate(recipe, dev, cases)
-    except (*reader.ERRORS, TypeError, KeyError):
+        dev_raw = load(args.development, cli.MAX_INDEX)
+        cases_raw = load(args.cases, cli.MAX_INDEX)
+        held, errors = evaluate(
+            recipe,
+            reader.decode(dev_raw),
+            reader.decode(cases_raw),
+            check_only=args.check,
+        )
+    except (*reader.ERRORS, TypeError, KeyError) as exc:
+        if args.check:
+            if isinstance(exc, DatasetError):
+                raise
+            raise ValueError("unreadable or malformed evaluation input") from None
         raise ValueError(
             "invalid, incomplete, duplicate or overlapping evaluation data"
         ) from None
     # Claim every case before returning any score, even for failed policies.
     markers = [ledger / key for key in sorted(held)]
     try:
-        if any(path.exists() for path in markers):
+        if any(path.exists() or path.is_symlink() for path in markers):
             raise FileExistsError
+        if args.check:
+            return dict(status="valid", total=len(held))
         for path in markers:
             path.mkdir(mode=0o700)
     except FileExistsError:
         raise ValueError("holdout contains retired evidence") from None
     except OSError:
         raise ValueError("cannot retire holdout; check private ledger") from None
-    return dict(
+    run_id = uuid.uuid4().hex
+    report = dict(
+        run_id=run_id,
         status="failed" if errors else "passed",
         recipe_sha256=digest(raw),
         total=len(held),
         mismatches=errors,
     )
+    receipt = dict(
+        format="hunch-evaluation-receipt/1",
+        cli_version="0.1.0a10",
+        report=report,
+        development_sha256=digest(dev_raw),
+        cases_sha256=digest(cases_raw),
+    )
+    try:
+        cli.create(ledger / f"run-{run_id}.json", cli.encode(receipt))
+    except OSError:
+        raise ValueError(
+            "cases retired but receipt write failed; inspect private ledger"
+        ) from None
+    return report

@@ -145,10 +145,11 @@ def execute(args):
         return audit.receipt(args) if cmd == "receipt" else audit.holdout(args)
     if cmd == "test":
         if __package__:
-            from . import boundaries
+            from . import boundaries, malformed
         else:
             import boundaries
-        return boundaries.run(args.directory)
+            import malformed
+        return (malformed if args.malformed else boundaries).run(args.directory)
     if cmd in ("try", "doctor") or (
         cmd == "search" and (args.catalog or args.registry is None)
     ):
@@ -284,6 +285,11 @@ def main():
     hold.add_argument("cases", type=Path)
     hold.add_argument("--development", type=Path, required=True)
     hold.add_argument("--ledger", type=Path, required=True)
+    hold.add_argument(
+        "--check",
+        action="store_true",
+        help="validate private inputs without scoring or retiring cases",
+    )
     build = sub.add_parser("build", help="compile a local playbook directory")
     build.add_argument("directory", type=Path)
     build.add_argument("output", type=Path)
@@ -299,11 +305,16 @@ def main():
     add.add_argument("address", metavar="owner/repo@1.2.3")
     test = sub.add_parser("test", help="check local policy expectations offline")
     test.add_argument("directory", nargs="?", type=Path, default=Path("."))
-    test.add_argument(
+    mode = test.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
         "--boundaries",
         action="store_true",
-        required=True,
         help="probe confidence cutoffs and verify hunch.tests.json",
+    )
+    mode.add_argument(
+        "--malformed",
+        action="store_true",
+        help="check synthetic answer rejection before policy evaluation",
     )
     doctor = sub.add_parser(
         "doctor", help="check local discovery keywords and search phrases offline"
@@ -415,7 +426,7 @@ def main():
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=True))
-        if args.command in ("test", "holdout"):
+        if args.command == "test" or (args.command == "holdout" and not args.check):
             assert isinstance(result, dict)
             if result["status"] != "passed":
                 raise SystemExit(1)

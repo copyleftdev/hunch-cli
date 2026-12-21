@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -5,6 +6,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
+import tomllib
+
+from tools import audit, reader
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = (
@@ -93,6 +99,80 @@ class Audit(unittest.TestCase):
         record = self.load("record.json")
         record["request"]["evidence"] = {"ticket": text}
         return dict(record=record, expected=expected)
+
+    def test_private_run_receipts(self):
+        reports = []
+        for text in ("hidden A", "hidden B"):
+            self.save("private.json", [self.case(text, "pass")])
+            report = json.loads(self.run_cli(*self.hold, code=1))
+            self.assertIn("run_id", report)
+            receipt = self.load("ledger/run-" + report["run_id"] + ".json")
+            self.assertEqual(receipt["report"], report)
+            self.assertEqual(
+                receipt["cli_version"],
+                tomllib.loads((ROOT / "pyproject.toml").read_text())["project"][
+                    "version"
+                ],
+            )
+            self.assertNotIn(text, str(receipt))
+            for key, filename in [
+                ("development_sha256", "dev.json"),
+                ("cases_sha256", "private.json"),
+            ]:
+                expected = hashlib.sha256(
+                    (self.path / filename).read_bytes()
+                ).hexdigest()
+                self.assertEqual(receipt[key], expected)
+                self.assertNotIn(expected, str(report))
+            reports.append(report)
+        self.assertNotEqual(reports[0].pop("run_id"), reports[1].pop("run_id"))
+        self.assertEqual(reports[0], reports[1])
+
+    def test_preflight_never_scores_and_write_failure_retires(self):
+        self.save("private.json", [self.case("hidden")])
+        args = SimpleNamespace(
+            recipe=self.path / "route.json",
+            development=self.path / "dev.json",
+            cases=self.path / "private.json",
+            ledger=self.path / "ledger",
+            check=True,
+        )
+        with patch.object(reader.Table, "decide", side_effect=AssertionError):
+            self.assertEqual(audit.holdout(args)["status"], "valid")
+        args.check = False
+        with (
+            patch.object(audit.cli, "create", side_effect=OSError),
+            self.assertRaisesRegex(ValueError, "cases retired"),
+        ):
+            audit.holdout(args)
+        self.assertIn("retired", self.run_cli(*self.hold, code=2))
+
+    def test_check_only(self):
+        self.save("private.json", [self.case("hidden", "pass")])
+        for _ in range(2):
+            self.assertEqual(
+                json.loads(self.run_cli(*self.hold, "--check")),
+                {"status": "valid", "total": 1},
+            )
+        self.assertFalse(list((self.path / "ledger").iterdir()))
+        self.run_cli(*self.hold, code=1)
+        self.assertIn("retired", self.run_cli(*self.hold, "--check", code=2))
+
+    def test_check_errors(self):
+        incomplete = self.case("hidden")
+        incomplete["record"]["answers"] = {}
+        for reason, rows in [
+            ("empty", []),
+            ("development overlap", [self.case("development")]),
+            ("duplicate case", [self.case("hidden")] * 2),
+            ("invalid label", [self.case("hidden", "invalid")]),
+            ("incomplete", [incomplete]),
+        ]:
+            self.save("private.json", rows)
+            message = self.run_cli(*self.hold, "--check", code=2)
+            self.assertIn(reason, message)
+            self.assertNotIn("hidden", message)
+        self.assertFalse(list((self.path / "ledger").iterdir()))
 
     def test_retire_on_failure(self):
         self.save("private.json", [self.case("hidden"), self.case("other", "pass")])
