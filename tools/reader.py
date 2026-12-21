@@ -102,12 +102,15 @@ class Table:
             self.required.add(key)
             self.rules.append((key, OPS[op], threshold, label))
 
-    def decide(self, data):
+    def decide(self, data, *, observe=None):
         values = {k: slot(k, v) for k, v in obj(data).items()}
         if not self.required <= values.keys():
             return ["incomplete", -1]
         for i, (key, compare, threshold, label) in enumerate(self.rules):
-            if compare(values[key], threshold):
+            matched = compare(values[key], threshold)
+            if observe is not None:
+                observe(i, key, values[key], compare, threshold, matched)
+            if matched:
                 return [label, i]
         return [self.fallback, len(self.rules)]
 
@@ -220,7 +223,7 @@ def validate_recipe(recipe):
     return table, bindings
 
 
-def replay(recipe, record, evidence, assets):
+def replay(recipe, record, evidence, assets, *, observe=None):
     table, bindings = validate_recipe(recipe)
 
     complete = evidence_complete(recipe["inputs"], evidence, assets)
@@ -246,7 +249,7 @@ def replay(recipe, record, evidence, assets):
         for key, (qid, member) in bindings.items()
         if qid in answers
     }
-    return table.decide(data)
+    return table.decide(data, observe=observe)
 
 
 def main(paths):

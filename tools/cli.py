@@ -137,6 +137,12 @@ def catalog(location):
 
 def execute(args):
     cmd = args.command
+    if cmd in ("receipt", "holdout"):
+        if __package__:
+            from . import audit
+        else:
+            import audit
+        return audit.receipt(args) if cmd == "receipt" else audit.holdout(args)
     if cmd == "test":
         if __package__:
             from . import boundaries
@@ -265,6 +271,19 @@ def main():
         help="directory, snapshot file or HTTPS snapshot URL",
     )
     sub = p.add_subparsers(dest="command", required=True)
+    receipt = sub.add_parser("receipt", help="save or verify a private replay trace")
+    for name in ("recipe", "record", "evidence", "output"):
+        receipt.add_argument(name, type=Path)
+    receipt.add_argument(
+        "--verify",
+        action="store_true",
+        help="check the existing receipt instead of creating it",
+    )
+    hold = sub.add_parser("holdout", help="evaluate and retire private cases once")
+    hold.add_argument("recipe", type=Path)
+    hold.add_argument("cases", type=Path)
+    hold.add_argument("--development", type=Path, required=True)
+    hold.add_argument("--ledger", type=Path, required=True)
     build = sub.add_parser("build", help="compile a local playbook directory")
     build.add_argument("directory", type=Path)
     build.add_argument("output", type=Path)
@@ -280,8 +299,12 @@ def main():
     add.add_argument("address", metavar="owner/repo@1.2.3")
     test = sub.add_parser("test", help="check local policy expectations offline")
     test.add_argument("directory", nargs="?", type=Path, default=Path("."))
-    test.add_argument("--boundaries", action="store_true", required=True,
-                      help="probe confidence cutoffs and verify hunch.tests.json")
+    test.add_argument(
+        "--boundaries",
+        action="store_true",
+        required=True,
+        help="probe confidence cutoffs and verify hunch.tests.json",
+    )
     doctor = sub.add_parser(
         "doctor", help="check local discovery keywords and search phrases offline"
     )
@@ -392,7 +415,7 @@ def main():
     try:
         result = execute(args)
         print(json.dumps(result, ensure_ascii=True))
-        if args.command == "test":
+        if args.command in ("test", "holdout"):
             assert isinstance(result, dict)
             if result["status"] != "passed":
                 raise SystemExit(1)

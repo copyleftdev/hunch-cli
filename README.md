@@ -1,6 +1,31 @@
-# Hunch CLI · alpha 8 (0.1.0a8)
+# Hunch CLI · alpha 9 (0.1.0a9)
 
 Build and replay [Hunch Draft 0.2](https://github.com/copyleftdev/hunch/tree/main/0.2) playbooks. Python 3.11+; install from this directory with `uv tool install .`. Direct public repository access needs the GitHub CLI (`gh auth login`). No Hunch registry account, model credentials or specification checkout required.
+
+## Trace a decision
+
+After [installing alpha 9](#install-the-release), run these offline from `0.2/examples` in the [source checkout](https://github.com/copyleftdev/hunch-cli/tree/v0.1.0-alpha.9). Choose a new file in an existing private directory:
+
+```sh
+hunch receipt route.json record.json evidence.json ~/private/receipt.json
+hunch receipt route.json record.json evidence.json ~/private/receipt.json --verify
+```
+
+The billing example reads `queue.confidence` (0.90), not the selected probability (0.95). It returns `review` at rule 1 because 0.90 is below 0.925. The receipt includes each comparison up to the first match, the fallback flag, recipe revision, declared model and SHA-256 of each input file. Keep the originals: verification replays and compares exact receipt bytes. Even whitespace changes to an input invalidate the receipt. This does not authenticate the author or prove a model ran. Treat the trace and hashes as sensitive even though the receipt omits raw ticket text.
+
+## Evaluate a private holdout
+
+Freeze the recipe first. Have an independent evaluator keep the cases and one persistent, private ledger directory outside the repository. Create that directory once. Use the same ledger across revisions.
+
+```sh
+hunch holdout route.json ~/private/cases.json --development ~/private/dev.json --ledger ~/private/ledger
+```
+
+`dev.json` is a nonempty array of all development evidence objects, e.g. `[{"ticket":"Example from development"}]`. Each private case has exactly two fields: `record` (a complete recorded Hunch object including request evidence) and `expected` (an independently assigned decision label, not a rule index). Put 1–10,000 cases in a JSON array. Both commands support text inputs only. Limit recipe, standalone record and evidence files to 1 MiB each, evaluation files to 16 MiB each.
+
+The evaluator rejects exact evidence overlap, duplicates and retired cases. It compares parsed evidence objects, not filenames, scores or expected labels. It reports the recipe digest, status, total and mismatch count only. Exit 0 means all labels matched, 1 means mismatches, 2 means invalid input or a blocked run. Both passing and failing runs retire every case before returning results. An interrupted run can leave partial retirement markers. Keep them and use fresh cases.
+
+This guard depends on the evaluator controlling the data and ledger. It cannot detect paraphrases, omitted development examples or a reset ledger. Small groups can reveal individual results. Use meaningful batches and do not publish the ledger. Agreement on a holdout does not establish production accuracy.
 
 ## Test confidence boundaries
 
@@ -27,7 +52,7 @@ Exit 0 means all expectations matched. Exit 1 means a mismatch or `unverified`: 
 
 ## Check discovery before publishing
 
-Run this from a playbook directory after [installing alpha 8](#install-the-release):
+Run this from a playbook directory after [installing alpha 9](#install-the-release):
 
 ```sh
 hunch doctor . --repo owner/repo --query "billing tickets" --query "ticket routing" --strict
@@ -70,10 +95,10 @@ Discovery lists the highest matching package version first within each repositor
 
 ## Install the release
 
-With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.8). The release also includes SHA256SUMS.
+With [uv](https://docs.astral.sh/uv/), install the wheel directly from [GitHub Releases](https://github.com/copyleftdev/hunch-cli/releases/tag/v0.1.0-alpha.9). The release also includes SHA256SUMS.
 
 ```sh
-uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.8/hunch_playbooks-0.1.0a8-py3-none-any.whl
+uv tool install https://github.com/copyleftdev/hunch-cli/releases/download/v0.1.0-alpha.9/hunch_playbooks-0.1.0a9-py3-none-any.whl
 hunch --help
 ```
 
@@ -84,7 +109,7 @@ To author a playbook, [create a repository from the template](https://github.com
 From a fresh directory, download the synthetic example files and install both versions of [Support Route](https://github.com/copyleftdev/hunch-support-route):
 
 ```sh
-git clone --depth 1 --branch v0.1.0-alpha.8 https://github.com/copyleftdev/hunch-cli.git
+git clone --depth 1 --branch v0.1.0-alpha.9 https://github.com/copyleftdev/hunch-cli.git
 cd hunch-cli
 hunch install copyleftdev/hunch-support-route@1.0.0 first.json --sha256 bcf4246b64c38c1d87a99bc5f7b38e7226ce60a7d348b0523a205ae399801712
 hunch install copyleftdev/hunch-support-route@1.1.0 second.json --sha256 52c722bbb1570f1cc159824494fc6c81905c9f36516ef7fe139060b024564243
